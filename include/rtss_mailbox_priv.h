@@ -12,6 +12,7 @@
 
 #include <stdint.h>
 #include "rtss_mailbox_api.h"
+#include "rtss_mailbox_uapi.h"
 
 /* Maximum length of a sub-channel name string. */
 #define RTSS_MAILBOX_NAME_SIZE	16u
@@ -33,6 +34,8 @@
  * @prot:              Mapped protocol instance.
  * @priority:          Priority assigned to this sub-region.
  * @subchan_item_size: Maximum size in bytes of a single item in this sub-region.
+ * @io_cmd:            ioctl cmd info, every field is invariant for the handle's
+ *                     lifetime
  *
  * Opaque to callers — allocated by rtss_mb_open(), freed by rtss_mb_close().
  * Never access fields directly; use the rtss_mb_* API functions.
@@ -51,6 +54,7 @@ struct rtss_mb_handle {
 	uint32_t	prot;
 	uint32_t	priority;
 	uint32_t	subchan_item_size;
+	struct rtssmb_devctl io_cmd;
 };
 
 #endif /* RTSS_MAILBOX_PRIV_H__ */
