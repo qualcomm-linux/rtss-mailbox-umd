@@ -147,17 +147,21 @@ static const struct rtss_crc_core_config rtss_crc_core_config[] = {
  */
 struct rtss_ota_context {
 	void            *base_addr;
+	void            *map_base;	/* raw mmap() base — pre guard-page offset, for munmap() */
 	uint32_t         sVA;
 	int              refcount;
 	uint32_t         size;
+	size_t           map_len;	/* raw mmap() length — size + guard pages, for munmap() */
 	pthread_mutex_t  lock;
 };
 
 static struct rtss_ota_context rtss_ota_ctx = {
 	.base_addr = NULL,
+	.map_base  = NULL,
 	.sVA       = 0,
 	.refcount  = 0,
 	.size      = 0,
+	.map_len   = 0,
 	.lock      = PTHREAD_MUTEX_INITIALIZER,
 };
 
@@ -173,7 +177,10 @@ static struct rtss_ota_context rtss_ota_ctx = {
 static uint32_t map_ota_buffer_locked(rtss_upd_ota_mmap_data_t *OtaClientData)
 {
 	struct rtssmb_region region = {0};
+	void *map_base;
 	void *ota_addr;
+	size_t page_size;
+	size_t mmap_len;
 	int nRet;
 	int fd;
 
@@ -190,17 +197,24 @@ static uint32_t map_ota_buffer_locked(rtss_upd_ota_mmap_data_t *OtaClientData)
 		return RTSS_UPD_E_ERR;
 	}
 
-	ota_addr = mmap(NULL, region.size, PROT_READ | PROT_WRITE, MAP_SHARED, fd, 0);
-	if (ota_addr == MAP_FAILED || ota_addr == NULL) {
+	page_size = (size_t)sysconf(_SC_PAGESIZE);
+	mmap_len  = (size_t)region.size + RTSS_MB_GUARD_TOTAL_PAGES * page_size;
+
+	map_base = mmap(NULL, mmap_len, PROT_READ | PROT_WRITE, MAP_SHARED, fd, 0);
+	if (map_base == MAP_FAILED || map_base == NULL) {
 		rtss_log_err("MMAP of the OTA DDR region failed: %s\n", strerror(errno));
 		close(fd);
 		return RTSS_UPD_E_ERR;
 	}
 	close(fd);
 
+	ota_addr = (char *)map_base + RTSS_MB_GUARD_PAGES * page_size;
+
 	rtss_ota_ctx.base_addr = ota_addr;
+	rtss_ota_ctx.map_base  = map_base;
 	rtss_ota_ctx.sVA       = (uint32_t)region.addr;
 	rtss_ota_ctx.size      = region.size;
+	rtss_ota_ctx.map_len   = mmap_len;
 	rtss_ota_ctx.refcount  = 1;
 
 	OtaClientData->pOtaBaseAddr  = (int8_t *)rtss_ota_ctx.base_addr;
@@ -243,7 +257,7 @@ uint32_t rtss_upd_get_ota_buffer(rtss_upd_ota_mmap_data_t *OtaClientData)
 uint32_t rtss_upd_release_ota_buffer(rtss_upd_ota_mmap_data_t *OtaClientData)
 {
 	void    *addr = NULL;
-	uint32_t size = 0;
+	size_t   len  = 0;
 
 	if (OtaClientData == NULL) {
 		rtss_log_err("OTA client data is NULL\n");
@@ -264,17 +278,19 @@ uint32_t rtss_upd_release_ota_buffer(rtss_upd_ota_mmap_data_t *OtaClientData)
 	rtss_log_info("buf release, refcount=%d\n", rtss_ota_ctx.refcount);
 
 	if (rtss_ota_ctx.refcount == 0) {
-		addr = rtss_ota_ctx.base_addr;
-		size = rtss_ota_ctx.size;
+		addr = rtss_ota_ctx.map_base;
+		len  = rtss_ota_ctx.map_len;
 		rtss_ota_ctx.base_addr = NULL;
+		rtss_ota_ctx.map_base  = NULL;
 		rtss_ota_ctx.sVA = 0;
 		rtss_ota_ctx.size      = 0;
+		rtss_ota_ctx.map_len   = 0;
 	}
 	pthread_mutex_unlock(&rtss_ota_ctx.lock);
 
 	/* Free outside lock - munmap may block */
 	if (addr)
-		munmap(addr, size);
+		munmap(addr, len);
 
 	return RTSS_UPD_E_OK;
 }

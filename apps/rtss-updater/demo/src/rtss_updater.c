@@ -138,6 +138,12 @@ static void rtss_updater_print_help(void)
 	rtss_log_info("    rtss_updater -r 2 -i SAIL_HYP -f /var/sailhyp.elf\n");
 	rtss_log_info("    rtss_updater -r 2 -i SAIL_HYP -f /var/sailhyp.elf -p 0\n");
 	rtss_log_info("    rtss_updater -r 2 -i SAIL_HYP -f /var/sailhyp.elf -p 1\n\n");
+	rtss_log_info("  OTA complete flow (preboot flash/activate, then postboot mirror/fix GPT):\n");
+	rtss_log_info("    rtss_updater -r 0 -c /var/otacfg\n");
+	rtss_log_info("    rtss_updater -r 1 -c /var/otacfg\n\n");
+	rtss_log_info("  Optional add-ons (append to the preboot/postboot commands above):\n");
+	rtss_log_info("    rtss_updater -r 0 -c /var/otacfg --rstskip\n");
+	rtss_log_info("    rtss_updater -r 1 -c /var/otacfg --ackstate\n\n");
 }
 
 /*
@@ -481,6 +487,7 @@ static int rtss_updater_preboot_demosequence(void)
 	void *pVa = (void *)rtss_updater_memhandle.pVa;
 	uint32_t sVa = rtss_updater_memhandle.sVa;
 	uint32_t bufLen = 0U;
+	int32_t fbufLen = 0;
 	uint32_t bufCrc = 0U;
 	uint32_t flashtype = 2U;
 	uint32_t gpt = RTSS_UPDATER_CFG_PRI_GPT;
@@ -616,19 +623,20 @@ static int rtss_updater_preboot_demosequence(void)
 	/* image value from last or new */
 	for (int imgcur = 0; imgcur < rtss_updater_args.ImgParseInf.numberOfPaths ; imgcur++) {
 		/* load file */
-		bufLen = rtss_updater_loadfile(&rtss_updater_args.ImgParseInf.imagePaths[imgcur][0], pVa, alignment);
-		if (bufLen <= 0) {
+		fbufLen = rtss_updater_loadfile(&rtss_updater_args.ImgParseInf.imagePaths[imgcur][0], pVa, alignment, rtss_updater_memhandle.mem_size);
+		if (fbufLen <= 0) {
 			rtss_log_err("flashimage:nok, file load failed, image='%s', ret=%d\n",
-				     &rtss_updater_args.ImgParseInf.imageNames[imgcur][0], bufLen);
+				     &rtss_updater_args.ImgParseInf.imageNames[imgcur][0], fbufLen);
 			ret = EXIT_FAILURE;
 			goto u_exit;
 		}
 #ifdef RTSS_UPDATER_KPI_ENABLE
 		if (rtss_updater_args.kpiEnable == true) {
 			rtss_updater_mcpy(&flashImagetime[count_timer].image[0], RTSS_UPD_IMG_NAME_LEN,  &rtss_updater_args.ImgParseInf.imageNames[imgcur][0], strlen(&rtss_updater_args.ImgParseInf.imageNames[imgcur][0]));
-			flashImagetime[count_timer].Length = bufLen;
+			flashImagetime[count_timer].Length = fbufLen;
 		}
 #endif
+		bufLen = (uint32_t)fbufLen;
 		RTSS_UPDATER_RECORD_CURRENTCLOCKTIME(&flashImagetime[count_timer].flash_startTime);
 		/* flash image */
 		rtss_log_info("\nflashing:'%s', gpt:%d, partition:%d, len:%d,0x%X sVa:0x%X\n",
@@ -1070,6 +1078,7 @@ static int rtss_updater_devprog_flasher(void)
 	void *pVa = (void *)rtss_updater_memhandle.pVa;
 	uint32_t sVa = rtss_updater_memhandle.sVa;
 	uint32_t bufLen = 0U;
+	int32_t fbufLen = 0;
 	uint32_t bufCrc = 0U;
 	uint32_t flashtype = 1U;
 	uint32_t gpt = RTSS_UPDATER_CFG_PRI_GPT;
@@ -1228,13 +1237,14 @@ static int rtss_updater_devprog_flasher(void)
 		/* image value from last or new */
 		for (Bank = startBank ; Bank < partition; Bank++) {
 			/* load file */
-			bufLen = rtss_updater_loadfile(&rtss_updater_args.imgPath[0][0U], pVa, alignment);
-			if (bufLen <= 0) {
+			fbufLen = rtss_updater_loadfile(&rtss_updater_args.imgPath[0][0U], pVa, alignment, rtss_updater_memhandle.mem_size);
+			if (fbufLen <= 0) {
 				rtss_log_err("flashimage:nok, file load failed, bank=%d, image='%s', ret=%d\n",
-					     Bank, &rtss_updater_args.imgIdentifier[0], bufLen);
+					     Bank, &rtss_updater_args.imgIdentifier[0], fbufLen);
 				ret = EXIT_FAILURE;
 				goto u_exit;
 			}
+			bufLen = (uint32_t)fbufLen;
 			/* flash image */
 			rtss_log_info("\nflashing:'%s', gpt:%d, partition:%d, len:%d,0x%X sVa:0x%X\n",
 							&rtss_updater_args.imgIdentifier[0],
@@ -1288,13 +1298,14 @@ static int rtss_updater_devprog_flasher(void)
 		for (Bank = startBank ; Bank < partition; Bank++) {
 			for (int curimg = 0U ; curimg < rtss_updater_args.ImgParseInf.numberOfPaths; curimg++) {
 				/* load file */
-				bufLen = rtss_updater_loadfile(&rtss_updater_args.ImgParseInf.imagePaths[curimg][0], pVa, alignment);
-				if (bufLen <= 0) {
+				fbufLen = rtss_updater_loadfile(&rtss_updater_args.ImgParseInf.imagePaths[curimg][0], pVa, alignment, rtss_updater_memhandle.mem_size);
+				if (fbufLen <= 0) {
 					rtss_log_err("flashimage:nok, file load failed, bank=%d, image='%s', ret=%d\n",
-						     Bank, &rtss_updater_args.ImgParseInf.imageNames[curimg][0], bufLen);
+						     Bank, &rtss_updater_args.ImgParseInf.imageNames[curimg][0], fbufLen);
 					ret = EXIT_FAILURE;
 					goto u_exit;
 				}
+				bufLen = (uint32_t)fbufLen;
 				/* flash image */
 				rtss_log_info("\nflashing:'%s', gpt:%d, partition:%d, len:%d,0x%X sVa:0x%X\n",
 								&rtss_updater_args.ImgParseInf.imageNames[curimg][0],
