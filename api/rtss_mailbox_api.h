@@ -32,6 +32,16 @@
  *   -errno       OS resource error (mmap, eventfd, poll) — see errno value
  */
 
+/*
+ * Thread safety: a single rtss_mb_handle must only be driven by one thread
+ * at a time (same contract as a FILE* — do not call rtss_mb_write()/
+ * rtss_mb_write_batch()/rtss_mb_send_trigger()/rtss_mb_read()/
+ * rtss_mb_read_timed()/rtss_mb_chan_reset()/rtss_mb_close() concurrently on
+ * the same handle from multiple threads). Different handles (different
+ * channels) are fully independent and may be driven concurrently from as
+ * many threads as you like.
+ */
+
 /**
  * struct rtss_mb_handle - opaque handle for a single mailbox sub-channel.
  *

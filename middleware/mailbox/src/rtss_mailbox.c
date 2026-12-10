@@ -84,6 +84,9 @@ int rtss_mb_open(struct rtss_mb_handle **handle, const char *dev)
 	struct rtssmb_region region = {0};
 	struct rtss_mb_handle *h = NULL;
 	char *pMbHandle = NULL;
+	void *pMapBase = NULL;
+	size_t page_size;
+	size_t mmap_len;
 	int nFd;
 	int nRet;
 
@@ -106,7 +109,7 @@ int rtss_mb_open(struct rtss_mb_handle **handle, const char *dev)
 	h->fd       = -1;
 	h->event_fd = -1;
 
-	nFd = open(RTSS_MB_DEV_PATH, O_RDWR | O_SYNC);
+	nFd = open(RTSS_MB_DEV_PATH, O_RDWR);
 	if (nFd == -1) {
 		rtss_log_err("[%s] open %s failed: %d\n", dev, RTSS_MB_DEV_PATH, -errno);
 		free(h);
@@ -130,8 +133,22 @@ int rtss_mb_open(struct rtss_mb_handle **handle, const char *dev)
 		return -EIO;
 	}
 
-	pMbHandle = mmap(NULL, region.size, PROT_READ|PROT_WRITE, MAP_SHARED, nFd, 0);
-	if ((pMbHandle == MAP_FAILED) || (pMbHandle == NULL)) {
+	{
+		uint32_t cache_policy = RTSS_MB_CACHE_WRITECOMBINE;
+
+		if (ioctl(nFd, RTSS_MB_SET_MMAP_ATTR, &cache_policy)) {
+			int saved_errno = errno;
+
+			rtss_log_warn("[%s] SET_MMAP_ATTR(WRITECOMBINE) failed: %d, using default cache policy\n",
+				dev, -saved_errno);
+		}
+	}
+
+	page_size = (size_t)sysconf(_SC_PAGESIZE);
+	mmap_len  = (size_t)region.size + RTSS_MB_GUARD_TOTAL_PAGES * page_size;
+
+	pMapBase = mmap(NULL, mmap_len, PROT_READ|PROT_WRITE, MAP_SHARED, nFd, 0);
+	if ((pMapBase == MAP_FAILED) || (pMapBase == NULL)) {
 		int saved_errno = errno;
 
 		rtss_log_err("[%s] mmap failed: %d\n", dev, -saved_errno);
@@ -139,11 +156,12 @@ int rtss_mb_open(struct rtss_mb_handle **handle, const char *dev)
 		free(h);
 		return -saved_errno;
 	}
+	pMbHandle = (char *)pMapBase + RTSS_MB_GUARD_PAGES * page_size;
 
 	nRet = LibMB_Validate((mb_desc_t *)pMbHandle);
 	if (nRet != RTSS_MB_RETURN_SUCCESS) {
 		rtss_log_err("[%s] mailbox validation failed: %d\n", dev, nRet);
-		munmap(pMbHandle, region.size);
+		munmap(pMapBase, mmap_len);
 		close(nFd);
 		free(h);
 		return -EAGAIN;
@@ -151,7 +169,7 @@ int rtss_mb_open(struct rtss_mb_handle **handle, const char *dev)
 
 	nRet = rtssmb_getdevctx(pMbHandle, h, dev);
 	if (nRet != RTSS_MB_RETURN_SUCCESS) {
-		munmap(pMbHandle, region.size);
+		munmap(pMapBase, mmap_len);
 		close(nFd);
 		free(h);
 		return nRet;
@@ -169,7 +187,7 @@ int rtss_mb_open(struct rtss_mb_handle **handle, const char *dev)
 			int saved_errno = errno;
 
 			rtss_log_err("[%s] eventfd creation failed: %d\n", dev, -saved_errno);
-			munmap(pMbHandle, region.size);
+			munmap(pMapBase, mmap_len);
 			close(nFd);
 			free(h);
 			return -saved_errno;
@@ -183,7 +201,7 @@ int rtss_mb_open(struct rtss_mb_handle **handle, const char *dev)
 
 			rtss_log_err("[%s] SET_EVENT_FD failed: %d\n", dev, -saved_errno);
 			close(h->event_fd);
-			munmap(pMbHandle, region.size);
+			munmap(pMapBase, mmap_len);
 			close(nFd);
 			free(h);
 			return -saved_errno;
@@ -193,12 +211,13 @@ int rtss_mb_open(struct rtss_mb_handle **handle, const char *dev)
 		h->event_fd = -1;
 	} else {
 		rtss_log_err("[%s] unknown channel mode: %d\n", dev, h->mode);
-		munmap(pMbHandle, region.size);
+		munmap(pMapBase, mmap_len);
 		close(nFd);
 		free(h);
 		return -EIO;
 	}
 
+	h->io_cmd = io_cmd;
 	h->fd  = nFd;
 	*handle = h;
 
@@ -209,27 +228,13 @@ int rtss_mb_open(struct rtss_mb_handle **handle, const char *dev)
 
 static int rtssmb_trigger_ioctl(struct rtss_mb_handle *handle)
 {
-	struct rtssmb_devctl io_cmd = {
-		.size             = sizeof(struct rtssmb_devctl),
-		.uapi_version     = RTSS_MB_UAPI_VERSION,
-		.ioctl_magic      = RTSS_MB_IO_MAGIC,
-	};
-	int nRet;
-
-	io_cmd.evfdinfo.signal_num = handle->signal_id;
-	io_cmd.evfdinfo.client_id  = handle->client_id;
-	io_cmd.evfdinfo.sender     = handle->sender;
-	io_cmd.evfdinfo.prot       = handle->prot;
-	io_cmd.evfdinfo.mode       = RTSS_MB_MODE_TX;
-
-	nRet = ioctl(handle->fd, RTSS_MB_SEND_INTERRUPT, &io_cmd);
+	int nRet = ioctl(handle->fd, RTSS_MB_SEND_INTERRUPT, &handle->io_cmd);
 	if (nRet) {
 		int saved_errno = errno;
 
 		rtss_log_err("[%s] send interrupt failed: %d\n", handle->dev, -saved_errno);
 		return -saved_errno;
 	}
-
 	return RTSS_MB_RETURN_SUCCESS;
 }
 
@@ -578,11 +583,6 @@ int rtss_mb_chan_reset(struct rtss_mb_handle *handle)
 
 int rtss_mb_close(struct rtss_mb_handle *handle)
 {
-	struct rtssmb_devctl io_cmd = {
-		.size         = sizeof(struct rtssmb_devctl),
-		.uapi_version = RTSS_MB_UAPI_VERSION,
-		.ioctl_magic  = RTSS_MB_IO_MAGIC,
-	};
 	int nRet;
 	int nCloseRet = RTSS_MB_RETURN_SUCCESS;
 
@@ -597,12 +597,7 @@ int rtss_mb_close(struct rtss_mb_handle *handle)
 	}
 
 	if (handle->mode == RTSS_MB_MODE_RX) {
-		io_cmd.evfdinfo.signal_num = handle->signal_id;
-		io_cmd.evfdinfo.client_id  = handle->client_id;
-		io_cmd.evfdinfo.sender     = handle->sender;
-		io_cmd.evfdinfo.prot       = handle->prot;
-		io_cmd.evfdinfo.mode       = RTSS_MB_MODE_RX;
-		nRet = ioctl(handle->fd, RTSS_MB_DIS_INTERRUPT, &io_cmd);
+		nRet = ioctl(handle->fd, RTSS_MB_DIS_INTERRUPT, &handle->io_cmd);
 		if (nRet) {
 			rtss_log_err("[%s] disable interrupt failed: %d\n", handle->dev, -errno);
 			nCloseRet = -errno;
