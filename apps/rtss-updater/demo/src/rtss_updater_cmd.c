@@ -505,11 +505,14 @@ int rtss_updater_cfgfile_read(const char *filename, rtss_updater_imgconfig_t *Im
  * @param alignment [IN]
  *			required alignemnt
  *
+ * @param max_len [IN]
+ *			destination buffer capacity; rejected if file + padding exceeds it
+ *
  * @return int size [OUT]
  *   file size returned to caller or -1 if load operation fails
  *
  */
-int rtss_updater_loadfile(const char *path, void *dst, size_t alignment)
+int rtss_updater_loadfile(const char *path, void *dst, size_t alignment, size_t max_len)
 {
 	int fd = -1;
 	struct stat sbrec = { 0 };
@@ -532,6 +535,19 @@ int rtss_updater_loadfile(const char *path, void *dst, size_t alignment)
 		rtss_log_err("\nfile R+:nok, path='%s'\n", path);
 		return -1;
 	}
+	/* file size */
+	fsize = sbrec.st_size;
+	/* check padding */
+	psize = (size_t)(fsize % (off_t)alignment);
+	psize = (psize == 0U) ? 0U : ((size_t)alignment - psize);
+	/* reject up front -- writing past max_len runs into the destination
+	 * buffer's guard page instead of landing inside it
+	 */
+	if (((size_t)fsize + psize) > max_len) {
+		rtss_log_err("\nfile too large:nok, path='%s', size=%ld (+%zu pad) > buffer=%zu\n",
+			     path, fsize, psize, max_len);
+		return -1;
+	}
 	/* Open the file */
 	fd = open(path, O_RDONLY);
 	if (fd == -1) {
@@ -539,11 +555,6 @@ int rtss_updater_loadfile(const char *path, void *dst, size_t alignment)
 		perror("open");
 		return -1;
 	}
-	/*  file size */
-	fsize = sbrec.st_size;
-	/* check padding */
-	psize = (size_t)(fsize % (off_t)alignment);
-	psize = (psize == 0U) ? 0U : ((size_t)alignment - psize);
 	/*  read file */
 	if (pread(fd, dst, (size_t)fsize, 0) != fsize) {
 		rtss_log_err("\npread:path='%s', size=%ld, nok: %s\n", path, fsize, strerror(errno));
@@ -614,6 +625,7 @@ uint32_t rtss_updater_mem_init(rtss_updater_memctx_t *handle)
 	}
 	handle->pVa = rtss_updater_mmap_data->pOtaBaseAddr;
 	handle->sVa = rtss_updater_mmap_data->sVA;
+	handle->mem_size = rtss_updater_mmap_data->nSizeofBuffer;
 	rtss_log_info("pVa %p sVa %p\n", handle->pVa, handle->sVa);
 	rtss_log_info("pVa %p sVa %p\n", rtss_updater_mmap_data->pOtaBaseAddr, rtss_updater_mmap_data->sVA);
 	return EXIT_SUCCESS;

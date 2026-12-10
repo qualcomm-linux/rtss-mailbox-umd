@@ -110,7 +110,7 @@ int rtss_updater_cfgfile_read
 	const char **SupportedimgNames,
 	int numSupportedimgNames
 );
-int rtss_updater_loadfile(const char *path, void *dst, size_t alignment);
+int rtss_updater_loadfile(const char *path, void *dst, size_t alignment, size_t max_len);
 uint32_t rtss_updater_mem_init(rtss_updater_memctx_t *handle);
 uint32_t rtss_updater_mem_deinit(rtss_updater_memctx_t *handle);
 uint32_t rtss_updater_chkgpt(void);
