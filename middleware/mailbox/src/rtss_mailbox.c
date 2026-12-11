@@ -139,8 +139,11 @@ int rtss_mb_open(struct rtss_mb_handle **handle, const char *dev)
 		if (ioctl(nFd, RTSS_MB_SET_MMAP_ATTR, &cache_policy)) {
 			int saved_errno = errno;
 
-			rtss_log_warn("[%s] SET_MMAP_ATTR(WRITECOMBINE) failed: %d, using default cache policy\n",
+			rtss_log_err("[%s] SET_MMAP_ATTR(WRITECOMBINE) failed: %d\n",
 				dev, -saved_errno);
+			close(nFd);
+			free(h);
+			return -saved_errno;
 		}
 	}
 
