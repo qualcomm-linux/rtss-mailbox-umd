@@ -9,7 +9,7 @@ cmake_minimum_required(VERSION 3.10)
 # PROJECT_VERSION is the single release version for this repo, tracking the
 # git release tag (vX.Y.Z). Bump this on every tagged release; the Yocto
 # recipe's PV must be kept in sync with the same value.
-project(rtss-mailbox-umd VERSION 1.0.0)
+project(rtss-mailbox-umd VERSION 1.0.1)
 
 # Root of the source tree
 set(RTSS_ROOT ${CMAKE_CURRENT_LIST_DIR})

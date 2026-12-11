@@ -329,6 +329,7 @@ so callers can distinguish device-specific errors.
 | `-EFAULT` | `open` | Kernel could not copy IOCTL data from userspace |
 | `-ENAMETOOLONG` | `open` | Channel dev name too long for internal buffer |
 | `-ENOMEM` | `open` | Handle allocation failed |
+| `-ENOTTY` | `open` | IO call not supported |
 | `-EINVAL` | `open`/`write`/`write_batch`/`read`/`close` | Invalid argument (NULL pointer, zero size) |
 | `-ENOBUFS` | `write` | Ring buffer full — back off and retry |
 | `-EMSGSIZE` | `read` | Caller buffer smaller than one item — reallocate and retry |

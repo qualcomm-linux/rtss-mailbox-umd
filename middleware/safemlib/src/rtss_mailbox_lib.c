@@ -97,10 +97,10 @@ static uint32_t LibMB_Free_Item(const mbsub_rgn_desc_t *base)
  */
 void libmbcopy_bytes(void *dest, const void *src, uint32_t byte_num)
 {
-	volatile uint64_t *dest_word = dest;
-	volatile const uint64_t *src_word = src;
-	volatile uint8_t *dest_byte;
-	volatile const uint8_t *src_byte;
+	uint64_t *dest_word = dest;
+	const uint64_t *src_word = src;
+	uint8_t *dest_byte;
+	const uint8_t *src_byte;
 	uint32_t arg_byte_num = byte_num;
 	uint32_t word_count = 0U;
 	uint32_t byte_count = 0U;
@@ -125,8 +125,8 @@ void libmbcopy_bytes(void *dest, const void *src, uint32_t byte_num)
 		*dest_word++ = *src_word++;
 		word_count--;
 	}
-	dest_byte = (volatile uint8_t*)dest_word;
-	src_byte = (volatile const uint8_t *)src_word;
+	dest_byte = (uint8_t*)dest_word;
+	src_byte = (const uint8_t *)src_word;
 	while(byte_count >= 4U) {
 		*dest_byte++ = *src_byte++;
 		*dest_byte++ = *src_byte++;
