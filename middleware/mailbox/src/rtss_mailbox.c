@@ -77,11 +77,19 @@ static int rtssmb_getdevctx(const char *pMbHandle, struct rtss_mb_handle *handle
 int rtss_mb_open(struct rtss_mb_handle **handle, const char *dev)
 {
 	struct rtssmb_devctl io_cmd = {
-		.size         = sizeof(struct rtssmb_devctl),
-		.uapi_version = RTSS_MB_UAPI_VERSION,
-		.ioctl_magic  = RTSS_MB_IO_MAGIC,
+		.hdr = {
+			.size         = sizeof(struct rtssmb_devctl),
+			.uapi_version = RTSS_MB_UAPI_VERSION,
+			.ioctl_magic  = RTSS_MB_IO_MAGIC,
+		},
 	};
-	struct rtssmb_region region = {0};
+	struct rtssmb_region region = {
+		.hdr = {
+			.size         = sizeof(struct rtssmb_region),
+			.uapi_version = RTSS_MB_UAPI_VERSION,
+			.ioctl_magic  = RTSS_MB_IO_MAGIC,
+		},
+	};
 	struct rtss_mb_handle *h = NULL;
 	char *pMbHandle = NULL;
 	void *pMapBase = NULL;
@@ -134,9 +142,16 @@ int rtss_mb_open(struct rtss_mb_handle **handle, const char *dev)
 	}
 
 	{
-		uint32_t cache_policy = RTSS_MB_CACHE_WRITECOMBINE;
+		struct rtssmb_mmap_attr mmap_attr = {
+			.hdr = {
+				.size         = sizeof(struct rtssmb_mmap_attr),
+				.uapi_version = RTSS_MB_UAPI_VERSION,
+				.ioctl_magic  = RTSS_MB_IO_MAGIC,
+			},
+			.cache_policy = RTSS_MB_CACHE_WRITECOMBINE,
+		};
 
-		if (ioctl(nFd, RTSS_MB_SET_MMAP_ATTR, &cache_policy)) {
+		if (ioctl(nFd, RTSS_MB_SET_MMAP_ATTR, &mmap_attr)) {
 			int saved_errno = errno;
 
 			rtss_log_err("[%s] SET_MMAP_ATTR(WRITECOMBINE) failed: %d\n",
