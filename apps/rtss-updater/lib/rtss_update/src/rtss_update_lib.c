@@ -176,7 +176,13 @@ static struct rtss_ota_context rtss_ota_ctx = {
  */
 static uint32_t map_ota_buffer_locked(rtss_upd_ota_mmap_data_t *OtaClientData)
 {
-	struct rtssmb_region region = {0};
+	struct rtssmb_region region = {
+		.hdr = {
+			.size         = sizeof(struct rtssmb_region),
+			.uapi_version = RTSS_MB_UAPI_VERSION,
+			.ioctl_magic  = RTSS_MB_IO_MAGIC,
+		},
+	};
 	void *map_base;
 	void *ota_addr;
 	size_t page_size;
